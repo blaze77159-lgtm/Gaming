@@ -1,0 +1,6 @@
+{
+  "name": "BLAZE GAMING",
+  "description": "Play Together. Connect Everywhere. Multi-game social platform with communities, player profiles, statistics, calls, top-up store, and owner admin dashboard. Made by Blaze.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,733 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Core Helpers
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwnerAdminEmail() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email == 'blaze77159@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isOwnerAdmin() {
+      return isVerifiedOwnerAdminEmail() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/roles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'OWNER_ADMIN'
+      );
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp && val <= request.time;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isBoundedStringList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is string);
+    }
+
+    function isNotSuspended() {
+      return isSignedIn() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE'
+      );
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidUser(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        isBoundedString(data.blazeId, 4, 24) &&
+        isBoundedString(data.username, 2, 32) &&
+        isOptionalString(data, 'bio', 220) &&
+        isOptionalString(data, 'email', 160) &&
+        isOptionalString(data, 'avatarUrl', 500) &&
+        data.status in ['ACTIVE', 'SUSPENDED', 'RESTRICTED'] &&
+        isBoundedStringList(data.favoriteGames, 15) &&
+        data.activitySharingEnabled is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicPlayer(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        isBoundedString(data.blazeId, 4, 24) &&
+        isBoundedString(data.username, 2, 32) &&
+        isOptionalString(data, 'bio', 220) &&
+        isOptionalString(data, 'avatarUrl', 500) &&
+        data.status in ['ACTIVE', 'SUSPENDED', 'RESTRICTED'] &&
+        isBoundedStringList(data.favoriteGames, 15) &&
+        data.visibility in ['PUBLIC', 'PRIVATE'] &&
+        data.presence in ['ONLINE', 'AWAY', 'OFFLINE'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRole(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        data.role in ['PLAYER', 'OWNER_ADMIN'] &&
+        isBoundedString(data.assignedBy, 2, 64) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGame(data) {
+      return isBoundedString(data.title, 2, 60) &&
+        data.category in ['BATTLE_ROYALE', 'SHOOTER', 'SANDBOX', 'OPEN_WORLD', 'ACTION', 'MOBA'] &&
+        isBoundedString(data.tagline, 2, 160) &&
+        data.coverKey in ['BR', 'FPS', 'SANDBOX', 'ARENA'] &&
+        data.enabled is bool &&
+        data.featured is bool &&
+        data.statsProviderStatus in ['UNAVAILABLE', 'DEMO_PREVIEW', 'VERIFIED_API'] &&
+        isBoundedString(data.currencyName, 2, 40) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlayerProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+        isBoundedString(data.ownerName, 2, 40) &&
+        isBoundedString(data.gameId, 1, 64) &&
+        isBoundedString(data.gameTitle, 2, 60) &&
+        isBoundedString(data.gameUid, 3, 40) &&
+        isBoundedString(data.nickname, 2, 40) &&
+        isBoundedString(data.rank, 1, 40) &&
+        data.level is int && data.level >= 0 && data.level <= 5000 &&
+        data.kdRatio is number && data.kdRatio >= 0 && data.kdRatio <= 100 &&
+        data.winRate is number && data.winRate >= 0 && data.winRate <= 100 &&
+        data.matches is int && data.matches >= 0 && data.matches <= 1000000 &&
+        data.kills is int && data.kills >= 0 && data.kills <= 5000000 &&
+        data.headshotRate is number && data.headshotRate >= 0 && data.headshotRate <= 100 &&
+        data.dataSource in ['SELF_REPORTED', 'DEMO_PREVIEW', 'VERIFIED_API'] &&
+        data.visibility in ['PUBLIC', 'PRIVATE'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFriendship(data) {
+      return data.memberUids is list && data.memberUids.size() == 2 &&
+        data.memberUids[0] is string && data.memberUids[1] is string &&
+        isBoundedString(data.requesterId, 1, 128) &&
+        isBoundedString(data.requesterName, 2, 40) &&
+        isBoundedString(data.recipientId, 1, 128) &&
+        isBoundedString(data.recipientName, 2, 40) &&
+        data.requesterId != data.recipientId &&
+        data.memberUids.hasAll([data.requesterId, data.recipientId]) &&
+        data.status in ['PENDING', 'ACCEPTED', 'BLOCKED'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCommunity(data) {
+      return isBoundedString(data.name, 3, 60) &&
+        isBoundedString(data.gameId, 1, 64) &&
+        isBoundedString(data.gameTitle, 2, 60) &&
+        isBoundedString(data.description, 4, 280) &&
+        isBoundedString(data.creatorId, 1, 128) &&
+        isBoundedString(data.creatorName, 2, 40) &&
+        data.visibility in ['PUBLIC', 'PRIVATE'] &&
+        data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 1000000 &&
+        isBoundedStringList(data.memberUids, 50) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChannelMessage(data) {
+      return isBoundedString(data.channelId, 1, 80) &&
+        data.channelType in ['GLOBAL', 'GAME', 'COMMUNITY', 'RECRUIT'] &&
+        isBoundedString(data.senderId, 1, 128) &&
+        isBoundedString(data.senderName, 2, 40) &&
+        isBoundedString(data.senderBlazeId, 4, 24) &&
+        isBoundedString(data.body, 1, 600) &&
+        isOptionalString(data, 'attachmentUrl', 500) &&
+        data.visibility == 'PUBLIC' &&
+        isBoundedStringList(data.fireUids, 50) &&
+        isBoundedStringList(data.ggUids, 50) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDmThread(data) {
+      return data.memberUids is list && data.memberUids.size() == 2 &&
+        data.memberUids[0] is string && data.memberUids[1] is string &&
+        data.memberUids[0] != data.memberUids[1] &&
+        isBoundedString(data.title, 2, 80) &&
+        isBoundedString(data.lastMessage, 0, 300) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDmMessage(data) {
+      return isBoundedString(data.threadId, 1, 128) &&
+        data.memberUids is list && data.memberUids.size() == 2 &&
+        data.memberUids[0] is string && data.memberUids[1] is string &&
+        isBoundedString(data.senderId, 1, 128) &&
+        isBoundedString(data.senderName, 2, 40) &&
+        isBoundedString(data.body, 1, 600) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCallRoom(data) {
+      return isBoundedString(data.hostUserId, 1, 128) &&
+        isBoundedString(data.hostName, 2, 40) &&
+        isBoundedString(data.roomTitle, 3, 60) &&
+        data.callType in ['VOICE_1V1', 'VOICE_GROUP', 'VIDEO_1V1', 'VIDEO_GROUP'] &&
+        isBoundedString(data.gameId, 1, 64) &&
+        data.visibility in ['PUBLIC', 'INVITE'] &&
+        data.status in ['RINGING', 'ACTIVE', 'ENDED'] &&
+        isBoundedStringList(data.participantUids, 16) &&
+        isBoundedStringList(data.mutedUids, 16) &&
+        isBoundedStringList(data.cameraOffUids, 16) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivityEvent(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+        data.eventType in ['APP_OPEN', 'GAME_SELECTED', 'COMMUNITY_JOINED', 'SEARCH_PERFORMED', 'CHAT_SENT', 'CALL_JOINED'] &&
+        isBoundedString(data.targetId, 1, 128) &&
+        isBoundedString(data.targetLabel, 1, 80) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidTopUpOrder(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+        isBoundedString(data.gameId, 1, 64) &&
+        isBoundedString(data.gameTitle, 2, 60) &&
+        isBoundedString(data.playerGameUid, 3, 40) &&
+        isBoundedString(data.packageId, 1, 64) &&
+        isBoundedString(data.packageLabel, 2, 80) &&
+        data.amountUnits is int && data.amountUnits >= 1 && data.amountUnits <= 1000000 &&
+        data.priceInr is number && data.priceInr > 0 && data.priceInr <= 500000 &&
+        data.paymentMethod in ['UPI', 'CARD', 'WALLET', 'PROVIDER_PENDING'] &&
+        data.status in ['PENDING_PAYMENT', 'VERIFIED', 'FULFILLED', 'FAILED', 'CANCELLED'] &&
+        isOptionalString(data, 'providerTxId', 120) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaymentTransaction(data) {
+      return isBoundedString(data.orderId, 1, 128) &&
+        isBoundedString(data.userId, 1, 128) &&
+        isBoundedString(data.provider, 2, 60) &&
+        isBoundedString(data.providerTxId, 2, 120) &&
+        data.grossInr is number && data.grossInr > 0 && data.grossInr <= 500000 &&
+        data.commissionInr is number && data.commissionInr >= 0 && data.commissionInr <= 500000 &&
+        data.status in ['PENDING', 'RECONCILED', 'FAILED', 'REFUNDED'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReport(data) {
+      return isBoundedString(data.reporterId, 1, 128) &&
+        isBoundedString(data.reporterName, 2, 40) &&
+        data.targetType in ['USER', 'MESSAGE', 'COMMUNITY', 'TOPUP_ORDER', 'SUPPORT'] &&
+        isBoundedString(data.targetId, 1, 128) &&
+        isBoundedString(data.reason, 3, 80) &&
+        isBoundedString(data.details, 4, 500) &&
+        data.status in ['OPEN', 'REVIEWING', 'RESOLVED', 'DISMISSED'] &&
+        isOptionalString(data, 'adminNote', 400) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return isBoundedString(data.title, 2, 80) &&
+        isBoundedString(data.body, 4, 400) &&
+        data.kind in ['ANNOUNCEMENT', 'MAINTENANCE', 'GAME_UPDATE', 'COMMUNITY'] &&
+        data.audience in ['ALL', 'USER'] &&
+        isOptionalString(data, 'targetUserId', 128) &&
+        isBoundedString(data.createdBy, 1, 128) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAppSetting(data) {
+      return isBoundedString(data.heroTitle, 2, 80) &&
+        isBoundedString(data.heroSubtitle, 2, 180) &&
+        isBoundedString(data.announcement, 0, 240) &&
+        data.maintenanceMode is bool &&
+        data.topUpEnabled is bool &&
+        isBoundedStringList(data.featuredGameIds, 20) &&
+        isBoundedString(data.updatedBy, 1, 128) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // ---------------------------------------------------------
+    // 1. Private User Accounts (PII: email)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isOwnerAdmin());
+      allow list: if isOwnerAdmin();
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().userId == userId &&
+        incoming().status == 'ACTIVE' &&
+        incoming().keys().hasAll(['userId', 'blazeId', 'username', 'status', 'favoriteGames', 'activitySharingEnabled', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'blazeId', 'username', 'bio', 'email', 'avatarUrl', 'status', 'favoriteGames', 'activitySharingEnabled', 'createdAt', 'updatedAt']) &&
+        isValidUser(incoming());
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUser(incoming()) && (
+        (isOwnerAdmin() &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+        (isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          incoming().blazeId == existing().blazeId &&
+          incoming().status == existing().status &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'bio', 'avatarUrl', 'favoriteGames', 'activitySharingEnabled', 'updatedAt']))
+      );
+
+      allow delete: if isOwnerAdmin() && isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // 2. Public Players Directory (PII-free split collection)
+    // ---------------------------------------------------------
+    match /public_players/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) &&
+        (existing().visibility == 'PUBLIC' || isOwner(userId) || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (resource.data.visibility == 'PUBLIC' || isOwner(resource.data.userId) || isOwnerAdmin());
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().userId == userId &&
+        incoming().status == 'ACTIVE' &&
+        incoming().keys().hasAll(['userId', 'blazeId', 'username', 'status', 'favoriteGames', 'visibility', 'presence', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'blazeId', 'username', 'bio', 'avatarUrl', 'status', 'favoriteGames', 'visibility', 'presence', 'createdAt', 'updatedAt']) &&
+        isValidPublicPlayer(incoming());
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidPublicPlayer(incoming()) && (
+        (isOwnerAdmin() &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+        (isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          incoming().blazeId == existing().blazeId &&
+          incoming().status == existing().status &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'bio', 'avatarUrl', 'favoriteGames', 'visibility', 'presence', 'updatedAt']))
+      );
+
+      allow delete: if isOwnerAdmin() && isValidId(userId);
+    }
+
+    // ---------------------------------------------------------
+    // 3. Authoritative Roles (Zero client self-escalation)
+    // ---------------------------------------------------------
+    match /roles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isOwnerAdmin());
+      allow list: if isOwnerAdmin();
+
+      allow create: if isSignedIn() && isValidId(userId) &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll(['userId', 'role', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'role', 'assignedBy', 'createdAt', 'updatedAt']) &&
+        isValidRole(incoming()) && (
+          (isOwner(userId) && incoming().role == 'PLAYER' && incoming().assignedBy == 'self_register') ||
+          (isOwner(userId) && isVerifiedOwnerAdminEmail() && incoming().role == 'OWNER_ADMIN' && incoming().assignedBy == 'verified_owner_bootstrap') ||
+          isOwnerAdmin()
+        );
+
+      allow update: if isOwnerAdmin() && isValidId(userId) &&
+        isValidRole(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'assignedBy', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 4. Games Catalog
+    // ---------------------------------------------------------
+    match /games/{gameId} {
+      allow get: if isSignedIn() && isValidId(gameId);
+      allow list: if isSignedIn() && (resource.data.enabled == true || isOwnerAdmin());
+
+      allow create: if isOwnerAdmin() && isValidId(gameId) &&
+        incoming().keys().hasAll(['title', 'category', 'tagline', 'coverKey', 'enabled', 'featured', 'statsProviderStatus', 'currencyName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['title', 'category', 'tagline', 'coverKey', 'enabled', 'featured', 'statsProviderStatus', 'currencyName', 'createdAt', 'updatedAt']) &&
+        isValidGame(incoming());
+
+      allow update: if isOwnerAdmin() && isValidId(gameId) &&
+        isValidGame(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'tagline', 'coverKey', 'enabled', 'featured', 'statsProviderStatus', 'currencyName', 'updatedAt']);
+
+      allow delete: if isOwnerAdmin() && isValidId(gameId);
+    }
+
+    // ---------------------------------------------------------
+    // 5. Game-Specific Player Profiles & Stats
+    // ---------------------------------------------------------
+    match /player_profiles/{profileId} {
+      allow get: if isSignedIn() && isValidId(profileId) &&
+        (existing().visibility == 'PUBLIC' || isOwner(existing().userId) || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (resource.data.visibility == 'PUBLIC' || isOwner(resource.data.userId) || isOwnerAdmin());
+
+      allow create: if isSignedIn() && isValidId(profileId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().dataSource in ['SELF_REPORTED', 'DEMO_PREVIEW'] &&
+        incoming().keys().hasAll(['userId', 'ownerName', 'gameId', 'gameTitle', 'gameUid', 'nickname', 'rank', 'level', 'kdRatio', 'winRate', 'matches', 'kills', 'headshotRate', 'dataSource', 'visibility', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'ownerName', 'gameId', 'gameTitle', 'gameUid', 'nickname', 'rank', 'level', 'kdRatio', 'winRate', 'matches', 'kills', 'headshotRate', 'dataSource', 'visibility', 'createdAt', 'updatedAt']) &&
+        isValidPlayerProfile(incoming());
+
+      allow update: if isSignedIn() && isValidId(profileId) && isValidPlayerProfile(incoming()) && (
+        (isOwner(existing().userId) &&
+          incoming().userId == existing().userId &&
+          incoming().gameId == existing().gameId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().dataSource in ['SELF_REPORTED', 'DEMO_PREVIEW'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'gameUid', 'nickname', 'rank', 'level', 'kdRatio', 'winRate', 'matches', 'kills', 'headshotRate', 'dataSource', 'visibility', 'updatedAt'])) ||
+        isOwnerAdmin()
+      );
+
+      allow delete: if isSignedIn() && isValidId(profileId) && (isOwner(existing().userId) || isOwnerAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // 6. Friendships & Friend Requests
+    // ---------------------------------------------------------
+    match /friendships/{friendshipId} {
+      allow get: if isSignedIn() && isValidId(friendshipId) &&
+        (existing().memberUids.hasAny([request.auth.uid]) || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (resource.data.memberUids.hasAny([request.auth.uid]) || isOwnerAdmin());
+
+      allow create: if isSignedIn() && isValidId(friendshipId) &&
+        incoming().requesterId == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll(['memberUids', 'requesterId', 'requesterName', 'recipientId', 'recipientName', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['memberUids', 'requesterId', 'requesterName', 'recipientId', 'recipientName', 'status', 'createdAt', 'updatedAt']) &&
+        isValidFriendship(incoming());
+
+      allow update: if isSignedIn() && isValidId(friendshipId) && isValidFriendship(incoming()) && (
+        (existing().memberUids.hasAny([request.auth.uid]) &&
+          incoming().memberUids == existing().memberUids &&
+          incoming().requesterId == existing().requesterId &&
+          incoming().recipientId == existing().recipientId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            (request.auth.uid == existing().recipientId && incoming().status in ['ACCEPTED', 'BLOCKED']) ||
+            (request.auth.uid == existing().requesterId && incoming().status == 'BLOCKED')
+          ) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+        isOwnerAdmin()
+      );
+
+      allow delete: if isSignedIn() && isValidId(friendshipId) &&
+        (existing().memberUids.hasAny([request.auth.uid]) || isOwnerAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // 7. Gaming Communities
+    // ---------------------------------------------------------
+    match /communities/{communityId} {
+      allow get: if isSignedIn() && isValidId(communityId) &&
+        (existing().visibility == 'PUBLIC' || existing().creatorId == request.auth.uid || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (resource.data.visibility == 'PUBLIC' || resource.data.creatorId == request.auth.uid || isOwnerAdmin());
+
+      allow create: if isSignedIn() && isValidId(communityId) &&
+        incoming().creatorId == request.auth.uid &&
+        incoming().memberUids.hasOnly([request.auth.uid]) &&
+        incoming().memberCount == 1 &&
+        incoming().keys().hasAll(['name', 'gameId', 'gameTitle', 'description', 'creatorId', 'creatorName', 'visibility', 'memberCount', 'memberUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'gameId', 'gameTitle', 'description', 'creatorId', 'creatorName', 'visibility', 'memberCount', 'memberUids', 'createdAt', 'updatedAt']) &&
+        isValidCommunity(incoming());
+
+      allow update: if isSignedIn() && isValidId(communityId) && isValidCommunity(incoming()) && (
+        // Join / Leave membership update
+        (incoming().creatorId == existing().creatorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'memberUids', 'updatedAt'])) ||
+        // Creator edit
+        (existing().creatorId == request.auth.uid &&
+          incoming().creatorId == existing().creatorId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'visibility', 'updatedAt'])) ||
+        isOwnerAdmin()
+      );
+
+      allow delete: if isSignedIn() && isValidId(communityId) && (existing().creatorId == request.auth.uid || isOwnerAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // 8. Public Channel Messages (Global, Game, Community, Recruit)
+    // ---------------------------------------------------------
+    match /channel_messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) &&
+        (existing().visibility == 'PUBLIC' || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (resource.data.visibility == 'PUBLIC' || isOwnerAdmin());
+
+      allow create: if isSignedIn() && isValidId(messageId) && isNotSuspended() &&
+        incoming().senderId == request.auth.uid &&
+        incoming().visibility == 'PUBLIC' &&
+        incoming().fireUids.size() == 0 &&
+        incoming().ggUids.size() == 0 &&
+        incoming().keys().hasAll(['channelId', 'channelType', 'senderId', 'senderName', 'senderBlazeId', 'body', 'visibility', 'fireUids', 'ggUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['channelId', 'channelType', 'senderId', 'senderName', 'senderBlazeId', 'body', 'attachmentUrl', 'visibility', 'fireUids', 'ggUids', 'createdAt', 'updatedAt']) &&
+        isValidChannelMessage(incoming());
+
+      allow update: if isSignedIn() && isValidId(messageId) && isValidChannelMessage(incoming()) && (
+        // Reactions toggle
+        (incoming().senderId == existing().senderId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fireUids', 'ggUids', 'updatedAt'])) ||
+        isOwnerAdmin()
+      );
+
+      allow delete: if isSignedIn() && isValidId(messageId) && (existing().senderId == request.auth.uid || isOwnerAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // 9. Direct Message Threads & Messages (Private PII-safe)
+    // ---------------------------------------------------------
+    match /dm_threads/{threadId} {
+      allow get: if isSignedIn() && isValidId(threadId) &&
+        (existing().memberUids.hasAny([request.auth.uid]) || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (resource.data.memberUids.hasAny([request.auth.uid]) || isOwnerAdmin());
+
+      allow create: if isSignedIn() && isValidId(threadId) &&
+        incoming().memberUids.hasAny([request.auth.uid]) &&
+        incoming().keys().hasAll(['memberUids', 'title', 'lastMessage', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['memberUids', 'title', 'lastMessage', 'createdAt', 'updatedAt']) &&
+        isValidDmThread(incoming());
+
+      allow update: if isSignedIn() && isValidId(threadId) && isValidDmThread(incoming()) &&
+        existing().memberUids.hasAny([request.auth.uid]) &&
+        incoming().memberUids == existing().memberUids &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt']);
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(threadId) && isValidId(messageId) &&
+          (existing().memberUids.hasAny([request.auth.uid]) || isOwnerAdmin());
+        allow list: if isSignedIn() &&
+          (resource.data.memberUids.hasAny([request.auth.uid]) || isOwnerAdmin());
+
+        allow create: if isSignedIn() && isValidId(threadId) && isValidId(messageId) &&
+          incoming().threadId == threadId &&
+          incoming().senderId == request.auth.uid &&
+          incoming().memberUids.hasAny([request.auth.uid]) &&
+          incoming().keys().hasAll(['threadId', 'memberUids', 'senderId', 'senderName', 'body', 'createdAt']) &&
+          incoming().keys().hasOnly(['threadId', 'memberUids', 'senderId', 'senderName', 'body', 'createdAt']) &&
+          isValidDmMessage(incoming());
+
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 10. Voice / Video Signaling Rooms
+    // ---------------------------------------------------------
+    match /calls/{callId} {
+      allow get: if isSignedIn() && isValidId(callId) &&
+        (existing().visibility == 'PUBLIC' || existing().participantUids.hasAny([request.auth.uid]) || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (resource.data.visibility == 'PUBLIC' || resource.data.participantUids.hasAny([request.auth.uid]) || isOwnerAdmin());
+
+      allow create: if isSignedIn() && isValidId(callId) &&
+        incoming().hostUserId == request.auth.uid &&
+        incoming().participantUids.hasAny([request.auth.uid]) &&
+        incoming().status in ['RINGING', 'ACTIVE'] &&
+        incoming().keys().hasAll(['hostUserId', 'hostName', 'roomTitle', 'callType', 'gameId', 'visibility', 'status', 'participantUids', 'mutedUids', 'cameraOffUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['hostUserId', 'hostName', 'roomTitle', 'callType', 'gameId', 'visibility', 'status', 'participantUids', 'mutedUids', 'cameraOffUids', 'createdAt', 'updatedAt']) &&
+        isValidCallRoom(incoming());
+
+      allow update: if isSignedIn() && isValidId(callId) && isValidCallRoom(incoming()) && (
+        isOwnerAdmin() ||
+        (existing().status != 'ENDED' &&
+          incoming().hostUserId == existing().hostUserId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Participant join/leave/mute/cam toggle
+            incoming().diff(existing()).affectedKeys().hasOnly(['participantUids', 'mutedUids', 'cameraOffUids', 'updatedAt']) ||
+            // Host ends or activates call
+            (existing().hostUserId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'participantUids', 'mutedUids', 'cameraOffUids', 'updatedAt']))
+          ))
+      );
+
+      allow delete: if isSignedIn() && isValidId(callId) && (existing().hostUserId == request.auth.uid || isOwnerAdmin());
+    }
+
+    // ---------------------------------------------------------
+    // 11. Transparent Platform Activity Events
+    // ---------------------------------------------------------
+    match /activity_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) &&
+        (isOwner(existing().userId) || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (isOwner(resource.data.userId) || isOwnerAdmin());
+
+      allow create: if isSignedIn() && isValidId(eventId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'eventType', 'targetId', 'targetLabel', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'eventType', 'targetId', 'targetLabel', 'createdAt']) &&
+        isValidActivityEvent(incoming());
+
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 12. Top-Up Orders (Never accepts game password/OTP)
+    // ---------------------------------------------------------
+    match /topup_orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) &&
+        (isOwner(existing().userId) || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (isOwner(resource.data.userId) || isOwnerAdmin());
+
+      allow create: if isSignedIn() && isValidId(orderId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'PENDING_PAYMENT' &&
+        incoming().keys().hasAll(['userId', 'gameId', 'gameTitle', 'playerGameUid', 'packageId', 'packageLabel', 'amountUnits', 'priceInr', 'paymentMethod', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'gameId', 'gameTitle', 'playerGameUid', 'packageId', 'packageLabel', 'amountUnits', 'priceInr', 'paymentMethod', 'status', 'providerTxId', 'createdAt', 'updatedAt']) &&
+        isValidTopUpOrder(incoming());
+
+      allow update: if isSignedIn() && isValidId(orderId) && isValidTopUpOrder(incoming()) && (
+        (isOwnerAdmin() &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'providerTxId', 'updatedAt'])) ||
+        (isOwner(existing().userId) &&
+          existing().status == 'PENDING_PAYMENT' &&
+          incoming().status == 'CANCELLED' &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+      );
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 13. Payment Transactions Ledger
+    // ---------------------------------------------------------
+    match /payment_transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) &&
+        (isOwner(existing().userId) || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (isOwner(resource.data.userId) || isOwnerAdmin());
+
+      allow create: if isOwnerAdmin() && isValidId(txId) &&
+        incoming().keys().hasAll(['orderId', 'userId', 'provider', 'providerTxId', 'grossInr', 'commissionInr', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['orderId', 'userId', 'provider', 'providerTxId', 'grossInr', 'commissionInr', 'status', 'createdAt', 'updatedAt']) &&
+        isValidPaymentTransaction(incoming());
+
+      allow update: if isOwnerAdmin() && isValidId(txId) &&
+        isValidPaymentTransaction(incoming()) &&
+        incoming().orderId == existing().orderId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'providerTxId', 'commissionInr', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 14. Reports & Support Requests
+    // ---------------------------------------------------------
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) &&
+        (isOwner(existing().reporterId) || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (isOwner(resource.data.reporterId) || isOwnerAdmin());
+
+      allow create: if isSignedIn() && isValidId(reportId) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        incoming().keys().hasAll(['reporterId', 'reporterName', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['reporterId', 'reporterName', 'targetType', 'targetId', 'reason', 'details', 'status', 'adminNote', 'createdAt', 'updatedAt']) &&
+        isValidReport(incoming());
+
+      allow update: if isOwnerAdmin() && isValidId(reportId) &&
+        isValidReport(incoming()) &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if isOwnerAdmin() && isValidId(reportId);
+    }
+
+    // ---------------------------------------------------------
+    // 15. Notifications & Announcements
+    // ---------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) &&
+        (existing().audience == 'ALL' || existing().targetUserId == request.auth.uid || isOwnerAdmin());
+      allow list: if isSignedIn() &&
+        (resource.data.audience == 'ALL' || resource.data.targetUserId == request.auth.uid || isOwnerAdmin());
+
+      allow create: if isOwnerAdmin() && isValidId(notificationId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().keys().hasAll(['title', 'body', 'kind', 'audience', 'createdBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['title', 'body', 'kind', 'audience', 'targetUserId', 'createdBy', 'createdAt']) &&
+        isValidNotification(incoming());
+
+      allow update, delete: if isOwnerAdmin() && isValidId(notificationId);
+    }
+
+    // ---------------------------------------------------------
+    // 16. Global App Settings
+    // ---------------------------------------------------------
+    match /app_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isOwnerAdmin();
+
+      allow create, update: if isOwnerAdmin() && isValidId(settingId) &&
+        incoming().keys().hasAll(['heroTitle', 'heroSubtitle', 'announcement', 'maintenanceMode', 'topUpEnabled', 'featuredGameIds', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['heroTitle', 'heroSubtitle', 'announcement', 'maintenanceMode', 'topUpEnabled', 'featuredGameIds', 'updatedBy', 'updatedAt']) &&
+        isValidAppSetting(incoming());
+
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,319 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account record including email PII; restricted to owner and verified OWNER_ADMIN.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "blazeId": { "type": "string", "description": "Unique public BLAZE ID (e.g. BLZ-84920)" },
+        "username": { "type": "string", "description": "Display handle (3-30 chars)" },
+        "bio": { "type": "string", "description": "Optional profile bio (0-200 chars)" },
+        "email": { "type": "string", "description": "Authenticated Google email (PII)" },
+        "avatarUrl": { "type": "string", "description": "Optional HTTPS avatar URL" },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "RESTRICTED"] },
+        "favoriteGames": { "type": "array", "description": "Bounded list of up to 15 game IDs" },
+        "activitySharingEnabled": { "type": "boolean", "description": "Explicit user opt-in for platform activity analytics" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "blazeId", "username", "status", "favoriteGames", "activitySharingEnabled", "createdAt", "updatedAt"]
+    },
+    "PublicPlayer": {
+      "title": "PublicPlayer",
+      "description": "PII-free public player directory record for search, profiles, and teammate discovery.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "blazeId": { "type": "string" },
+        "username": { "type": "string" },
+        "bio": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "RESTRICTED"] },
+        "favoriteGames": { "type": "array" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "presence": { "type": "string", "enum": ["ONLINE", "AWAY", "OFFLINE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "blazeId", "username", "status", "favoriteGames", "visibility", "presence", "createdAt", "updatedAt"]
+    },
+    "Role": {
+      "title": "Role",
+      "description": "Authoritative RBAC role record. Only server-verified OWNER_ADMIN email or existing admin can assign OWNER_ADMIN.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["PLAYER", "OWNER_ADMIN"] },
+        "assignedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "role", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "Game": {
+      "title": "Game",
+      "description": "Supported game entry managed by OWNER_ADMIN.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["BATTLE_ROYALE", "SHOOTER", "SANDBOX", "OPEN_WORLD", "ACTION", "MOBA"] },
+        "tagline": { "type": "string" },
+        "coverKey": { "type": "string", "enum": ["BR", "FPS", "SANDBOX", "ARENA"] },
+        "enabled": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "statsProviderStatus": { "type": "string", "enum": ["UNAVAILABLE", "DEMO_PREVIEW", "VERIFIED_API"] },
+        "currencyName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "tagline", "coverKey", "enabled", "featured", "statsProviderStatus", "currencyName", "createdAt", "updatedAt"]
+    },
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Game-specific profile owned by a player with optional self-reported or demo preview stats.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "gameId": { "type": "string" },
+        "gameTitle": { "type": "string" },
+        "gameUid": { "type": "string" },
+        "nickname": { "type": "string" },
+        "rank": { "type": "string" },
+        "level": { "type": "integer" },
+        "kdRatio": { "type": "number" },
+        "winRate": { "type": "number" },
+        "matches": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "headshotRate": { "type": "number" },
+        "dataSource": { "type": "string", "enum": ["SELF_REPORTED", "DEMO_PREVIEW", "VERIFIED_API"] },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ownerName", "gameId", "gameTitle", "gameUid", "nickname", "rank", "level", "kdRatio", "winRate", "matches", "kills", "headshotRate", "dataSource", "visibility", "createdAt", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Friend request or accepted friendship between two users.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "description": "Exactly 2 UIDs" },
+        "requesterId": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "recipientId": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "BLOCKED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "requesterId", "requesterName", "recipientId", "recipientName", "status", "createdAt", "updatedAt"]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "Gaming community / squad hub.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "gameId": { "type": "string" },
+        "gameTitle": { "type": "string" },
+        "description": { "type": "string" },
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "PRIVATE"] },
+        "memberCount": { "type": "integer" },
+        "memberUids": { "type": "array", "description": "Bounded up to 50 recent member UIDs" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "gameId", "gameTitle", "description", "creatorId", "creatorName", "visibility", "memberCount", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ChannelMessage": {
+      "title": "ChannelMessage",
+      "description": "Public message in Global Chat, Game Channels, or Communities.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string" },
+        "channelType": { "type": "string", "enum": ["GLOBAL", "GAME", "COMMUNITY", "RECRUIT"] },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderBlazeId": { "type": "string" },
+        "body": { "type": "string" },
+        "attachmentUrl": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "fireUids": { "type": "array" },
+        "ggUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channelId", "channelType", "senderId", "senderName", "senderBlazeId", "body", "visibility", "fireUids", "ggUids", "createdAt", "updatedAt"]
+    },
+    "DmThread": {
+      "title": "DmThread",
+      "description": "Private 1:1 or small squad DM thread metadata.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array" },
+        "title": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "title", "lastMessage", "createdAt", "updatedAt"]
+    },
+    "DmMessage": {
+      "title": "DmMessage",
+      "description": "Private message inside a DM thread with denormalized memberUids.",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "body": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["threadId", "memberUids", "senderId", "senderName", "body", "createdAt"]
+    },
+    "CallRoom": {
+      "title": "CallRoom",
+      "description": "Voice/video call signaling room state (media relay requires configured WebRTC server).",
+      "type": "object",
+      "properties": {
+        "hostUserId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "roomTitle": { "type": "string" },
+        "callType": { "type": "string", "enum": ["VOICE_1V1", "VOICE_GROUP", "VIDEO_1V1", "VIDEO_GROUP"] },
+        "gameId": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC", "INVITE"] },
+        "status": { "type": "string", "enum": ["RINGING", "ACTIVE", "ENDED"] },
+        "participantUids": { "type": "array" },
+        "mutedUids": { "type": "array" },
+        "cameraOffUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["hostUserId", "hostName", "roomTitle", "callType", "gameId", "visibility", "status", "participantUids", "mutedUids", "cameraOffUids", "createdAt", "updatedAt"]
+    },
+    "ActivityEvent": {
+      "title": "ActivityEvent",
+      "description": "Opt-in in-app activity event for transparent platform analytics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["APP_OPEN", "GAME_SELECTED", "COMMUNITY_JOINED", "SEARCH_PERFORMED", "CHAT_SENT", "CALL_JOINED"] },
+        "targetId": { "type": "string" },
+        "targetLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventType", "targetId", "targetLabel", "createdAt"]
+    },
+    "TopUpOrder": {
+      "title": "TopUpOrder",
+      "description": "Authorized top-up order request (never stores game passwords or OTPs).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "gameId": { "type": "string" },
+        "gameTitle": { "type": "string" },
+        "playerGameUid": { "type": "string" },
+        "packageId": { "type": "string" },
+        "packageLabel": { "type": "string" },
+        "amountUnits": { "type": "integer" },
+        "priceInr": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["UPI", "CARD", "WALLET", "PROVIDER_PENDING"] },
+        "status": { "type": "string", "enum": ["PENDING_PAYMENT", "VERIFIED", "FULFILLED", "FAILED", "CANCELLED"] },
+        "providerTxId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "gameId", "gameTitle", "playerGameUid", "packageId", "packageLabel", "amountUnits", "priceInr", "paymentMethod", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "Payment reconciliation ledger record managed by OWNER_ADMIN or backend webhook.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "userId": { "type": "string" },
+        "provider": { "type": "string" },
+        "providerTxId": { "type": "string" },
+        "grossInr": { "type": "number" },
+        "commissionInr": { "type": "number" },
+        "status": { "type": "string", "enum": ["PENDING", "RECONCILED", "FAILED", "REFUNDED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "userId", "provider", "providerTxId", "grossInr", "commissionInr", "status", "createdAt", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User, content, or top-up support report.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "reporterName": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["USER", "MESSAGE", "COMMUNITY", "TOPUP_ORDER", "SUPPORT"] },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "REVIEWING", "RESOLVED", "DISMISSED"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reporterName", "targetType", "targetId", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Platform broadcast or targeted notification.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "kind": { "type": "string", "enum": ["ANNOUNCEMENT", "MAINTENANCE", "GAME_UPDATE", "COMMUNITY"] },
+        "audience": { "type": "string", "enum": ["ALL", "USER"] },
+        "targetUserId": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "kind", "audience", "createdBy", "createdAt"]
+    },
+    "AppSetting": {
+      "title": "AppSetting",
+      "description": "Global platform configuration edited by OWNER_ADMIN.",
+      "type": "object",
+      "properties": {
+        "heroTitle": { "type": "string" },
+        "heroSubtitle": { "type": "string" },
+        "announcement": { "type": "string" },
+        "maintenanceMode": { "type": "boolean" },
+        "topUpEnabled": { "type": "boolean" },
+        "featuredGameIds": { "type": "array" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["heroTitle", "heroSubtitle", "announcement", "maintenanceMode", "topUpEnabled", "featuredGameIds", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/User" }, "description": "Private user profile with email PII." },
+    "/public_players/{userId}": { "schema": { "$ref": "#/entities/PublicPlayer" }, "description": "Public PII-free player profile directory." },
+    "/roles/{userId}": { "schema": { "$ref": "#/entities/Role" }, "description": "Server-verified RBAC role documents." },
+    "/games/{gameId}": { "schema": { "$ref": "#/entities/Game" }, "description": "Game library catalog." },
+    "/player_profiles/{profileId}": { "schema": { "$ref": "#/entities/PlayerProfile" }, "description": "Game-specific player profiles & stats." },
+    "/friendships/{friendshipId}": { "schema": { "$ref": "#/entities/Friendship" }, "description": "Friend requests & friendships." },
+    "/communities/{communityId}": { "schema": { "$ref": "#/entities/Community" }, "description": "Gaming communities & squad hubs." },
+    "/channel_messages/{messageId}": { "schema": { "$ref": "#/entities/ChannelMessage" }, "description": "Public global, game, recruit, and community messages." },
+    "/dm_threads/{threadId}": { "schema": { "$ref": "#/entities/DmThread" }, "description": "Direct message thread metadata." },
+    "/dm_threads/{threadId}/messages/{messageId}": { "schema": { "$ref": "#/entities/DmMessage" }, "description": "Direct message items with denormalized memberUids." },
+    "/calls/{callId}": { "schema": { "$ref": "#/entities/CallRoom" }, "description": "Voice/video signaling rooms." },
+    "/activity_events/{eventId}": { "schema": { "$ref": "#/entities/ActivityEvent" }, "description": "Opt-in platform analytics events." },
+    "/topup_orders/{orderId}": { "schema": { "$ref": "#/entities/TopUpOrder" }, "description": "Top-up orders & receipts." },
+    "/payment_transactions/{txId}": { "schema": { "$ref": "#/entities/PaymentTransaction" }, "description": "Payment reconciliation ledger." },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/Report" }, "description": "Moderation reports & support tickets." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Announcements & updates." },
+    "/app_settings/{settingId}": { "schema": { "$ref": "#/entities/AppSetting" }, "description": "Global platform configuration." }
+  }
+}

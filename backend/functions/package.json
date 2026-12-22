@@ -1,0 +1,13 @@
+{
+  "name": "blaze-gaming-functions",
+  "version": "1.0.0",
+  "description": "BLAZE GAMING server-side Firebase Cloud Functions (Made by Blaze)",
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.1.0"
+  }
+}
